@@ -1,0 +1,27 @@
+# Blueprint de Render: PostgreSQL administrado + app Docker.
+databases:
+  - name: sql-chatbot-db
+    plan: free
+    databaseName: chatbot
+    user: chatbot
+
+services:
+  - type: web
+    name: sql-chatbot-app
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz # liveness sin BD; /health comprueba PostgreSQL
+    autoDeploy: false # los despliegues los dispara GitHub Actions (deploy hook)
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sql-chatbot-db
+          property: connectionString
+      - key: ANTHROPIC_API_KEY
+        sync: false # se pide al crear el Blueprint; nunca va en el repositorio
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5-5
+      - key: READ_ONLY
+        value: "false"
+      - key: ADMIN_TOKEN
+        generateValue: true

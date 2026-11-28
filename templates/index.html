@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL Chatbot</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --text:#1d2330; --muted:#6b7385; --accent:#3559e0; --user:#3559e0; --border:#e3e6ef; --code:#0f172a; --ok:#0f8a4b; --err:#c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1320; --card:#171c2c; --text:#e6e9f2; --muted:#98a0b5; --accent:#7c95ff; --user:#4a63d8; --border:#2a3148; --code:#0b0f1a; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:1100px; margin:0 auto; padding:16px; display:grid; grid-template-columns:1fr 300px; gap:16px; height:100vh; }
+  header { grid-column:1/-1; display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:20px; margin:0; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--card); border:1px solid var(--border); color:var(--muted); }
+  .chat { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--border); border-radius:12px; min-height:0; }
+  #log { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width:90%; padding:10px 14px; border-radius:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .user { align-self:flex-end; background:var(--user); color:#fff; }
+  .bot { align-self:flex-start; background:var(--bg); border:1px solid var(--border); }
+  .bot table, .result table { border-collapse:collapse; font-size:13px; margin:6px 0; }
+  .bot th, .bot td, .result th, .result td { border:1px solid var(--border); padding:3px 8px; text-align:left; }
+  details { margin-top:8px; font-size:13px; }
+  summary { cursor:pointer; color:var(--muted); }
+  pre { background:var(--code); color:#d7e0ff; padding:8px 10px; border-radius:8px; overflow-x:auto; white-space:pre-wrap; margin:6px 0; }
+  .result { overflow-x:auto; }
+  .ok { color:var(--ok); } .err { color:var(--err); }
+  form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--border); }
+  textarea { flex:1; resize:none; height:46px; padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font:inherit; }
+  button { border:0; border-radius:10px; padding:0 18px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  aside { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; overflow-y:auto; min-height:0; }
+  aside h2 { font-size:14px; margin:0 0 8px; }
+  aside pre { font-size:12px; }
+  .chip { display:block; width:100%; text-align:left; margin:4px 0; padding:6px 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font:13px system-ui; cursor:pointer; }
+  @media (max-width:800px) { .wrap { grid-template-columns:1fr; height:auto; } .chat { height:75vh; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🤖 SQL Chatbot</h1>
+    <span class="badge">PostgreSQL + Claude</span>
+    {% if read_only %}<span class="badge">solo lectura</span>{% endif %}
+  </header>
+  <section class="chat">
+    <div id="log">
+      <div class="msg bot">¡Hola! Pregúntame sobre clientes, productos y pedidos de la tienda, o pídeme cambios en los datos. Te mostraré el SQL que ejecuto.</div>
+    </div>
+    <form id="form">
+      <textarea id="q" placeholder="Ej.: ¿Qué cliente ha gastado más?" required></textarea>
+      <button id="send">Enviar</button>
+    </form>
+  </section>
+  <aside>
+    <h2>Prueba con…</h2>
+    <button class="chip">¿Cuántos pedidos hay por estado?</button>
+    <button class="chip">¿Qué cliente ha gastado más en pedidos entregados?</button>
+    <button class="chip">Productos con stock menor a 20</button>
+    <button class="chip">Registra a Fernando Paz (fernando@example.com) de Piura</button>
+    <button class="chip">Sube 10% el precio de los productos de Audio</button>
+    <button class="chip">Marca el pedido 3 como enviado</button>
+    <h2 style="margin-top:14px">Esquema</h2>
+    <pre id="schema">cargando…</pre>
+  </aside>
+</div>
+<script>
+const log = document.getElementById("log"), form = document.getElementById("form"), q = document.getElementById("q"), send = document.getElementById("send");
+const history = [];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function mdTables(text) {
+  // Convierte tablas markdown simples en HTML; el resto queda como texto escapado.
+  const lines = esc(text).split("\n"), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\|.*\|\s*$/.test(lines[i]) && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1] || "")) {
+      const row = l => l.trim().slice(1, -1).split("|").map(c => c.trim());
+      let html = "<table><tr>" + row(lines[i]).map(c => `<th>${c}</th>`).join("") + "</tr>";
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { html += "<tr>" + row(lines[i]).map(c => `<td>${c}</td>`).join("") + "</tr>"; i++; }
+      i--; out.push(html + "</table>");
+    } else out.push(lines[i]);
+  }
+  return out.join("\n").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function renderQuery(qr) {
+  let html = `<pre>${esc(qr.sql)}</pre>`;
+  if (qr.error) return html + `<div class="err">✖ ${esc(qr.error)}</div>`;
+  if (qr.kind === "write") html += `<div class="ok">✔ ${qr.affected} fila(s) afectada(s)</div>`;
+  if (qr.columns && qr.columns.length) {
+    html += `<div class="result"><table><tr>${qr.columns.map(c => `<th>${esc(c)}</th>`).join("")}</tr>` +
+      qr.rows.slice(0, 20).map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("") + "</table></div>";
+    if (qr.rows.length > 20) html += `<div>… ${qr.rows.length - 20} filas más</div>`;
+  }
+  return html;
+}
+
+function add(cls, html) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls; div.innerHTML = html;
+  log.appendChild(div); log.scrollTop = log.scrollHeight; return div;
+}
+
+async function ask(text) {
+  add("user", esc(text));
+  const pending = add("bot", "Pensando…");
+  send.disabled = true;
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ message: text, history }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    let html = mdTables(data.answer);
+    if (data.queries.length) {
+      html += `<details><summary>SQL ejecutado (${data.queries.length}) · ${data.elapsed_s}s</summary>${data.queries.map(renderQuery).join("")}</details>`;
+    }
+    pending.innerHTML = html;
+    history.push({ role: "user", content: text }, { role: "assistant", content: data.answer });
+  } catch (e) {
+    pending.innerHTML = `<span class="err">Error: ${esc(e.message)}</span>`;
+  } finally { send.disabled = false; q.focus(); }
+}
+
+form.addEventListener("submit", e => { e.preventDefault(); const t = q.value.trim(); if (t) { q.value = ""; ask(t); } });
+q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+document.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => ask(b.textContent)));
+fetch("/api/schema").then(r => r.json()).then(d => { document.getElementById("schema").textContent = d.schema.replaceAll("), ", ")\n"); }).catch(() => {});
+</script>
+</body>
+</html>

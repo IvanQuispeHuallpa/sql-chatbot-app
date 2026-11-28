@@ -1,0 +1,66 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chatbot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d chatbot"
+          --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Pruebas (guardas SQL + integración con PostgreSQL real)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chatbot
+        run: python -m pytest -q -rs
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construir imagen y probar el stack completo
+        run: |
+          docker compose up -d --build --wait
+          curl -fsS http://localhost:8000/health
+          # La base nueva queda sembrada con los 5 clientes de demostración
+          curl -fsS http://localhost:8000/api/tables/clientes | tee /dev/stderr | grep -q 'elena@example.com'
+          docker compose down -v
+
+  deploy:
+    needs: docker
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar despliegue en Render
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+      - name: Verificar la app desplegada
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          # Espera a que /health responda con ESTE commit (Render expone RENDER_GIT_COMMIT).
+          want="${GITHUB_SHA::7}"
+          for i in $(seq 1 40); do
+            body=$(curl -fsS -m 90 "$APP_URL/health" || true)
+            echo "$body"
+            if echo "$body" | grep -q "\"commit\":\"$want\""; then echo "App en línea con $want"; exit 0; fi
+            echo "esperando el despliegue de $want ($i/40)…"; sleep 15
+          done
+          echo "La versión $want no quedó en línea a tiempo"; exit 1

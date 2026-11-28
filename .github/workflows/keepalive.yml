@@ -1,0 +1,15 @@
+# El plan gratuito de Render duerme el servicio tras 15 min sin tráfico.
+# Crea la variable de repositorio KEEPALIVE=true antes de una demo/calificación y bórrala después.
+name: Keepalive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    if: vars.KEEPALIVE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS -m 90 "${{ vars.APP_URL }}/healthz" || true
