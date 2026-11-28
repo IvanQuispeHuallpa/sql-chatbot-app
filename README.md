@@ -2,7 +2,7 @@
 
 Chatbot web (Flask) que responde preguntas y aplica cambios sobre una base **PostgreSQL** usando **Claude** con *tool use*: el modelo escribe el SQL, la app lo valida y lo ejecuta con límites de seguridad, y el resultado vuelve al modelo para que redacte la respuesta. Desplegado en **Render** con **GitHub Actions**.
 
-- App en vivo: `https://sql-chatbot-app.onrender.com` *(actualizar con tu URL)*
+- App en vivo: https://sql-chatbot-app.onrender.com
 
 ```
 Navegador ──► Flask /api/chat ──► Claude (tool: run_sql)
