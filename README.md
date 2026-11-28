@@ -4,6 +4,8 @@ Chatbot web (Flask) que responde preguntas y aplica cambios sobre una base **Pos
 
 - App en vivo: https://sql-chatbot-app.onrender.com
 
+![Arquitectura: navegador, Flask, el modelo, las guardas y PostgreSQL](docs/img/03-arquitectura.jpg)
+
 ```
 Navegador ──► Flask /api/chat ──► LLM: Groq o Claude (tool: run_sql)
                     ▲                     │ SQL propuesto
