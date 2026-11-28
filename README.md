@@ -1,11 +1,11 @@
 # SQL Chatbot — consulta y modifica PostgreSQL en lenguaje natural
 
-Chatbot web (Flask) que responde preguntas y aplica cambios sobre una base **PostgreSQL** usando **Claude** con *tool use*: el modelo escribe el SQL, la app lo valida y lo ejecuta con límites de seguridad, y el resultado vuelve al modelo para que redacte la respuesta. Desplegado en **Render** con **GitHub Actions**.
+Chatbot web (Flask) que responde preguntas y aplica cambios sobre una base **PostgreSQL** usando un LLM con *tool use* (**Groq** — `openai/gpt-oss-120b`, gratis — o **Claude**): el modelo escribe el SQL, la app lo valida y lo ejecuta con límites de seguridad, y el resultado vuelve al modelo para que redacte la respuesta. Desplegado en **Render** con **GitHub Actions**.
 
 - App en vivo: https://sql-chatbot-app.onrender.com
 
 ```
-Navegador ──► Flask /api/chat ──► Claude (tool: run_sql)
+Navegador ──► Flask /api/chat ──► LLM: Groq o Claude (tool: run_sql)
                     ▲                     │ SQL propuesto
                     │                     ▼
                     └──── resultado ◄── Guardas (sqlglot) ──► PostgreSQL
@@ -64,8 +64,15 @@ Las pruebas sustituyen a Claude por un cliente falso con respuestas guionizadas,
 ## Despliegue en Render
 
 1. Render → **New → Blueprint** → este repositorio (`render.yaml` crea la base PostgreSQL y el servicio web).
-2. Cuando lo pida, pega tu `ANTHROPIC_API_KEY`.
+2. Cuando lo pida, pega tu `GROQ_API_KEY` (gratis en https://console.groq.com/keys) o `ANTHROPIC_API_KEY`.
 3. En el servicio: **Settings → Deploy Hook** → cópialo como secreto `RENDER_DEPLOY_HOOK_URL` en GitHub.
 4. En GitHub → *Settings → Secrets and variables → Actions → Variables*: `APP_URL` = URL pública del servicio.
 
-Variables: ver `.env.example`. Modelo por defecto `claude-opus-5-5` (configurable con `ANTHROPIC_MODEL`).
+## Proveedores de modelo
+
+| Clave presente | Proveedor | Modelo por defecto |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Claude (SDK `anthropic`) | `claude-opus-5-5` |
+| `GROQ_API_KEY` | Groq (API compatible con OpenAI) | `openai/gpt-oss-120b` |
+
+Ambos usan el mismo bucle y la misma herramienta `run_sql`; las guardas de SQL no dependen del modelo. `LLM_PROVIDER`, `LLM_MODEL` y `LLM_BASE_URL` permiten forzar otro (p. ej. OpenRouter). Ver `.env.example`.

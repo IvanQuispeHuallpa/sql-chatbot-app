@@ -17,8 +17,11 @@ services:
         fromDatabase:
           name: sql-chatbot-db
           property: connectionString
+      # Proveedor del modelo: se usa el que tenga clave (Claude primero, luego Groq).
+      - key: GROQ_API_KEY
+        sync: false # clave gratuita de console.groq.com; se configura en el panel
       - key: ANTHROPIC_API_KEY
-        sync: false # se pide al crear el Blueprint; nunca va en el repositorio
+        sync: false # opcional: Claude; nunca va en el repositorio
       - key: ANTHROPIC_MODEL
         value: claude-opus-5-5
       - key: READ_ONLY

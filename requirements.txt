@@ -3,3 +3,4 @@ gunicorn==27.0.1
 psycopg[binary]==3.3.9
 sqlglot==30.35.0
 anthropic==2.14.0
+openai==3.60.0

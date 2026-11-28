@@ -27,7 +27,7 @@ def create_app(llm_client=None) -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("index.html", read_only=not app.config["ALLOW_WRITES"])
+        return render_template("index.html", read_only=not app.config["ALLOW_WRITES"], model=agent.model_name())
 
     @app.get("/healthz")
     def healthz():
@@ -38,7 +38,8 @@ def create_app(llm_client=None) -> Flask:
         ensure_db()
         with db.connect() as conn:
             conn.execute("SELECT 1")
-        return {"status": "ok", "db": "ok", "commit": COMMIT}
+        return {"status": "ok", "db": "ok", "commit": COMMIT, "llm": agent.provider(), "model": agent.model_name(),
+                "llm_configured": agent.configured()}
 
     @app.get("/api/schema")
     def schema():
@@ -61,8 +62,8 @@ def create_app(llm_client=None) -> Flask:
         if len(question) > app.config["MAX_QUESTION"]:
             return {"error": "mensaje demasiado largo"}, 400
         history = body.get("history") if isinstance(body.get("history"), list) else []
-        if app.config["LLM_CLIENT"] is None and not os.getenv("ANTHROPIC_API_KEY"):
-            return {"error": "Falta configurar ANTHROPIC_API_KEY en el servidor."}, 503
+        if app.config["LLM_CLIENT"] is None and not agent.configured():
+            return {"error": "Falta configurar la clave del modelo (GROQ_API_KEY o ANTHROPIC_API_KEY)."}, 503
         ensure_db()
         started = time.monotonic()
         try:

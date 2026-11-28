@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/chatbot
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-change-me}
     depends_on:

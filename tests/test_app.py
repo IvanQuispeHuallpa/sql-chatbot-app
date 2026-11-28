@@ -86,7 +86,8 @@ def fresh_db():
     db.reset_db()
 
 
-def make_client(llm, monkeypatch, read_only=False):
+def make_client(llm, monkeypatch, read_only=False, provider="anthropic"):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
     monkeypatch.setenv("READ_ONLY", "true" if read_only else "false")
     monkeypatch.setenv("ADMIN_TOKEN", "secret")
     return create_app(llm_client=llm).test_client()
@@ -166,3 +167,62 @@ def test_reset_requires_token(fresh_db, monkeypatch):
 
 def test_empty_message_rejected(monkeypatch):
     assert make_client(FakeLLM(), monkeypatch).post("/api/chat", json={"message": " "}).status_code == 400
+
+
+# --- Proveedor compatible con OpenAI (Groq) ---
+
+class FakeOpenAI:
+    """Imita client.chat.completions.create."""
+
+    def __init__(self, *messages):
+        self.messages = list(messages)
+        self.calls = []
+        self.chat = NS(completions=NS(create=self.create))
+
+    def create(self, **kwargs):
+        self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+        return NS(choices=[NS(message=self.messages.pop(0))])
+
+
+def oa_tool_call(sql, id_="c1"):
+    import json
+    return NS(content=None, tool_calls=[
+        NS(id=id_, function=NS(name="run_sql", arguments=json.dumps({"sql": sql, "purpose": "test"})))
+    ])
+
+
+def oa_final(text):
+    return NS(content=text, tool_calls=None)
+
+
+@needs_db
+def test_openai_provider_loop(fresh_db, monkeypatch):
+    llm = FakeOpenAI(oa_tool_call("SELECT count(*) FROM productos"), oa_final("Hay 6 productos."))
+    data = make_client(llm, monkeypatch, provider="groq").post("/api/chat", json={"message": "¿Cuántos productos?"}).get_json()
+    assert data["answer"] == "Hay 6 productos."
+    assert data["queries"][0]["rows"] == [[6]]
+    second = llm.calls[1]["messages"]
+    assert second[0]["role"] == "system" and "productos(" in second[0]["content"]
+    assert second[-2]["tool_calls"][0]["id"] == "c1"
+    assert second[-1] == {"role": "tool", "tool_call_id": "c1", "content": second[-1]["content"]}
+    assert '"rows": [[6]]' in second[-1]["content"]
+    assert llm.calls[0]["model"] == "openai/gpt-oss-120b"
+
+
+@needs_db
+def test_openai_provider_bad_arguments(fresh_db, monkeypatch):
+    bad = NS(content=None, tool_calls=[NS(id="c1", function=NS(name="run_sql", arguments="{no json"))])
+    llm = FakeOpenAI(bad, oa_final("Perdón, reintento."))
+    data = make_client(llm, monkeypatch, provider="groq").post("/api/chat", json={"message": "x"}).get_json()
+    assert data["answer"] == "Perdón, reintento."
+    assert "llamada inválida" in llm.calls[1]["messages"][-1]["content"]
+
+
+def test_provider_autodetect(monkeypatch):
+    from app import agent
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    assert agent.provider() == "openai" and agent.configured()
+    assert agent.model_name() == "openai/gpt-oss-120b"
