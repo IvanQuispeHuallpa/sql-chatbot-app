@@ -6,6 +6,13 @@ from flask import Flask, jsonify, render_template, request
 from . import agent, db
 
 COMMIT = os.getenv("RENDER_GIT_COMMIT", os.getenv("GIT_COMMIT", "dev"))[:7]
+STARTED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _llm_env_names() -> list[str]:
+    """Nombres (nunca valores) de variables del modelo que tienen valor, para diagnosticar la configuración."""
+    keys = ("GROQ", "ANTHROPIC", "OPENAI", "LLM")
+    return sorted(repr(k) for k, v in os.environ.items() if v and any(p in k.upper() for p in keys))
 
 
 def _flag(name: str, default: str) -> bool:
@@ -39,7 +46,7 @@ def create_app(llm_client=None) -> Flask:
         with db.connect() as conn:
             conn.execute("SELECT 1")
         return {"status": "ok", "db": "ok", "commit": COMMIT, "llm": agent.provider(), "model": agent.model_name(),
-                "llm_configured": agent.configured()}
+                "llm_configured": agent.configured(), "llm_env": _llm_env_names(), "started_at": STARTED_AT}
 
     @app.get("/api/schema")
     def schema():
