@@ -46,7 +46,8 @@ jobs:
 
   deploy:
     needs: docker
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Se activa cuando existe la variable APP_URL (es decir, cuando Render ya está configurado).
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.APP_URL != ''
     runs-on: ubuntu-latest
     steps:
       - name: Disparar despliegue en Render
